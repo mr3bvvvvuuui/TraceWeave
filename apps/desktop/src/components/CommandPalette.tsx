@@ -198,6 +198,21 @@ export function CommandPalette() {
     setSelectedIndex(0);
   }, [query]);
 
+  // BUG-10 fix: the active option is referenced from the input via aria-activedescendant
+  // and is scrolled into view, so keyboard users always see what Enter will run and
+  // screen readers announce the highlighted entry.
+  const activeOptionId = filtered.length > 0
+    ? `palette-opt-${filtered[Math.min(selectedIndex, filtered.length - 1)].id}`
+    : undefined;
+
+  useEffect(() => {
+    if (!activeOptionId) {
+      return;
+    }
+    const el = document.getElementById(activeOptionId);
+    el?.scrollIntoView({ block: "nearest" });
+  }, [activeOptionId, selectedIndex]);
+
   if (!paletteOpen) {
     return null;
   }
@@ -238,6 +253,11 @@ export function CommandPalette() {
             ref={inputRef}
             type="text"
             className="palette-input"
+            role="combobox"
+            aria-expanded="true"
+            aria-controls="palette-listbox"
+            aria-activedescendant={activeOptionId}
+            aria-autocomplete="list"
             placeholder="Search screens, actions, settings, or API commands…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -257,7 +277,7 @@ export function CommandPalette() {
           <span className="kbd">Esc</span>
         </div>
 
-        <div className="palette-list" role="listbox" aria-label="Command results">
+        <div className="palette-list" role="listbox" aria-label="Command results" id="palette-listbox">
           {filtered.length === 0 ? (
             <div style={{ padding: "24px 12px", textAlign: "center" }} className="text-muted">
               No matching commands for “{query}”.
@@ -269,6 +289,7 @@ export function CommandPalette() {
                 {group.items.map(({ item, flatIndex }) => (
                   <button
                     key={item.id}
+                    id={`palette-opt-${item.id}`}
                     type="button"
                     role="option"
                     aria-selected={flatIndex === selectedIndex}

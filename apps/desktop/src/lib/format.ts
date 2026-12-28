@@ -68,17 +68,38 @@ export async function copyToClipboard(text: string): Promise<boolean> {
   }
 }
 
-/** Basic client-side validation for user-entered file/directory paths before calling Rust. */
+/**
+ * Basic client-side validation for user-entered file/directory paths before calling Rust.
+ *
+ * SECURITY NOTE (SEC-05): this is a usability guard only, never a security control.
+ * The authoritative path policy (canonicalization, UNC/device rejection, containment)
+ * must be enforced in Rust on the backend side (see SECURITY_AUDIT.md DR-02) because
+ * the WebView is not trusted. This check exists to give immediate feedback and to keep
+ * obviously invalid strings from ever reaching an IPC call.
+ */
 export function validatePathInput(rawPath: string): string | null {
   const trimmed = rawPath.trim();
   if (!trimmed) {
     return "Path is required.";
   }
+  if (trimmed.includes("\0")) {
+    return "Path contains an invalid null character.";
+  }
+  // Windows device namespace + NT object manager forms (\\.\, \\?\, \??\, //./).
+  // \\.\PhysicalDrive0 and \??\C:\... must never be treated as ordinary file paths.
   if (/^\\\\[.?]\\/.test(trimmed)) {
     return "Windows device namespace paths (\\\\.\\ or \\\\?\\) are rejected by client validation.";
   }
-  if (trimmed.includes("\0")) {
-    return "Path contains an invalid null character.";
+  if (/^\\\?\?\\/.test(trimmed)) {
+    return "NT object manager paths (\\??\\) are rejected by client validation.";
+  }
+  // UNC network paths (\\server\share\...): a backend must never touch them from a
+  // WebView-supplied string, because merely stat-ing a UNC path can leak credentials.
+  if (/^\\\\/.test(trimmed)) {
+    return "UNC network paths (\\\\server\\share) are rejected by client validation; copy the data onto a local drive first.";
+  }
+  if (/^\/\/\./.test(trimmed)) {
+    return "Windows device namespace paths (//./) are rejected by client validation.";
   }
   return null;
 }

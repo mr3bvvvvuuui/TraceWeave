@@ -30,15 +30,20 @@ export function BinaryDiffView() {
   const { inspect, openModal, notify, prefs } = useApp();
   const [tab, setTab] = useState("overview");
   const [swapped, setSwapped] = useState(false);
+  // BUG-04 fix: real project/sample selection is required. Neither exists in M0, so the
+  // run action stays disabled instead of sending placeholder IDs to the backend.
+  const hasSelection = false; // Wired to real project/sample state in M3/M8.
 
   const handleRunDiff = async () => {
-    const payload = {
-      projectId: "<active-project-id>",
-      leftSampleId: swapped ? "<sample-b-id>" : "<sample-a-id>",
-      rightSampleId: swapped ? "<sample-a-id>" : "<sample-b-id>",
-    };
+    if (!hasSelection) {
+      return;
+    }
     try {
-      await analysisApi.diff(payload);
+      await analysisApi.diff({
+        projectId: "",
+        leftSampleId: "",
+        rightSampleId: "",
+      });
     } catch (err) {
       const apiErr = normalizeApiError(err);
       notify("warning", "analysis_diff unavailable", apiErr.message, "diff");
@@ -49,7 +54,6 @@ export function BinaryDiffView() {
         milestone: "M8",
         code: apiErr.code,
         message: apiErr.message,
-        payload,
       });
     }
   };
@@ -70,7 +74,12 @@ export function BinaryDiffView() {
           <Button onClick={() => inspect({ kind: "command", commandId: "analysis_diff" })}>
             Inspect Contract
           </Button>
-          <Button variant="primary" onClick={() => void handleRunDiff()}>
+          <Button
+            variant="primary"
+            onClick={() => void handleRunDiff()}
+            disabled={!hasSelection}
+            title={hasSelection ? undefined : "Requires two imported samples in an active project (M3/M8)"}
+          >
             <IconPlay size={12} /> Compare Samples
           </Button>
         </div>

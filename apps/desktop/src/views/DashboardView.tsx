@@ -107,6 +107,12 @@ export function DashboardView() {
           if (probe?.status === "available") {
             return <Badge tone="success" dot>Verified</Badge>;
           }
+          if (probe?.status === "registered") {
+            return <Badge tone="success">Registered</Badge>;
+          }
+          if (probe?.status === "unregistered") {
+            return <Badge tone="warning">Not registered</Badge>;
+          }
           return r.status === "implemented" ? (
             <Badge tone="success" dot>Active (M0)</Badge>
           ) : (

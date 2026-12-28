@@ -46,13 +46,36 @@ test("only commands registered in src-tauri/src/lib.rs are marked implemented", 
   assert.deepEqual(rustCommands, ["app_info"]);
 
   const tauriTs = fs.readFileSync(path.join(srcRoot, "lib", "tauri.ts"), "utf8");
-  assert.ok(tauriTs.includes('new Set<string>(["app_info"])'));
+  assert.ok(tauriTs.includes('new Set<string>(["app_info"])'), "REGISTERED_COMMANDS manifest matches lib.rs");
 
   const contractsTs = fs.readFileSync(path.join(srcRoot, "lib", "contracts.ts"), "utf8");
   const implementedMatches = [...contractsTs.matchAll(/id:\s*"([a-z0-9_]+)"[\s\S]*?status:\s*"(implemented|planned)"/g)]
     .filter((m) => m[2] === "implemented")
     .map((m) => m[1]);
   assert.deepEqual(implementedMatches, rustCommands);
+});
+
+test("SEC-03: no code path probes commands by invoking them", () => {
+  const apiTs = fs.readFileSync(path.join(srcRoot, "lib", "api.ts"), "utf8");
+  assert.ok(!apiTs.includes("forceProbe"), "forceProbe escape hatch was removed");
+  assert.ok(!apiTs.includes("probeCommand"), "systemApi.probeCommand must not exist; use checkCommandAvailability");
+
+  const appCtx = fs.readFileSync(path.join(srcRoot, "state", "AppContext.tsx"), "utf8");
+  assert.ok(!/invokeTauriCommand|probeCommand\s*\(/.test(appCtx), "probe flow must not invoke arbitrary commands");
+  assert.ok(appCtx.includes("checkCommandAvailability"), "probe flow uses the manifest check");
+});
+
+test("BUG-04: no placeholder ID literals remain in request payload sources", () => {
+  // Placeholder identifiers must never be assigned to ID fields that get sent to the
+  // backend. Scans payload-assignment positions, not prose comments.
+  const files = walkFiles(srcRoot).filter((f) => /\.(ts|tsx)$/.test(f));
+  const placeholderAssignment = /(projectId|sampleId|leftSampleId|rightSampleId|evidenceId|jobId|noteId|reportId)\s*:\s*["'`]<(active-project-id|sample-[ab]-id|selected-sample-id|job-id|note-id|report-id|evidence-id)>["'`]/;
+  for (const file of files) {
+    const content = fs.readFileSync(file, "utf8");
+    const rel = path.relative(desktopRoot, file);
+    const matches = [...content.matchAll(new RegExp(placeholderAssignment.source, "g"))];
+    assert.deepEqual(matches, [], `placeholder ID assignment found in ${rel}`);
+  }
 });
 
 test("frontend source respects CSP and avoids unsafe DOM/exec patterns", () => {

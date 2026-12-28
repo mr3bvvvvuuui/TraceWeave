@@ -2,7 +2,7 @@ import { useState } from "react";
 import { analysisApi, projectsApi, reportsApi, samplesApi } from "../lib/api";
 import { ANALYSIS_KIND_CATALOG, type AnalysisKind, type ReportFormat } from "../lib/contracts";
 import { validatePathInput } from "../lib/format";
-import { normalizeApiError } from "../lib/tauri";
+import { containsPlaceholderId, normalizeApiError, UNAVAILABLE_ERROR_CODES } from "../lib/tauri";
 import { useApp } from "../state/AppContext";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
@@ -62,15 +62,47 @@ export function ActionDialogs() {
   }
 
   return (
+    <BackendResultModal
+      modal={modal}
+      onClose={closeModal}
+      inspect={inspect}
+      copyText={copyText}
+      notify={notify}
+    />
+  );
+}
+
+/**
+ * BUG-05 fix: the wording must match what actually happened.
+ * "Unavailable / nothing modified" is only true for client-side transport failures
+ * (`NO_TAURI_RUNTIME`, `BACKEND_NOT_IMPLEMENTED`) where the command never ran. Any
+ * backend-produced error is shown verbatim without claiming that no record changed,
+ * because a failed multi-step operation may have partially written.
+ */
+function BackendResultModal({
+  modal,
+  onClose,
+  inspect,
+  copyText,
+  notify,
+}: {
+  modal: Extract<import("../lib/types").ActiveModal, { kind: "backend-result" }>;
+  onClose: () => void;
+  inspect: (target: import("../lib/types").InspectorTarget) => void;
+  copyText: (text: string, label?: string) => Promise<void>;
+  notify: ReturnType<typeof useApp>["notify"];
+}) {
+  const commandNeverRan = UNAVAILABLE_ERROR_CODES.has(modal.code);
+  return (
     <Modal
       title={modal.title}
-      onClose={closeModal}
+      onClose={onClose}
       footer={
         <>
           <Button
             onClick={() => {
               inspect({ kind: "command", commandId: modal.commandId });
-              closeModal();
+              onClose();
             }}
           >
             Inspect Contract
@@ -84,20 +116,29 @@ export function ActionDialogs() {
               Copy Payload JSON
             </Button>
           )}
-          <Button variant="primary" onClick={closeModal}>
+          <Button variant="primary" onClick={onClose}>
             Close
           </Button>
         </>
       }
     >
-      <Banner tone="warning" title="Backend command unavailable in M0">
-        {modal.message} No record was created or modified locally.
-      </Banner>
+      {commandNeverRan ? (
+        <Banner tone="warning" title="Backend command unavailable in M0">
+          {modal.message} No record was created or modified locally.
+        </Banner>
+      ) : (
+        <Banner tone="danger" title={`Command failed (${modal.code})`}>
+          {modal.message}
+          {modal.message.endsWith(".") ? " " : ". "}
+          The backend reported this error itself; it is not known from the client whether any
+          record was created or modified — verify in the backend before retrying.
+        </Banner>
+      )}
       <dl className="kv-list compact">
         <dt>Command</dt>
         <dd className="mono">{modal.commandId}</dd>
         <dt>Error code</dt>
-        <dd><Badge tone="warning" mono>{modal.code}</Badge></dd>
+        <dd><Badge tone={commandNeverRan ? "warning" : "danger"} mono>{modal.code}</Badge></dd>
         <dt>Target milestone</dt>
         <dd><Badge mono>{modal.milestone}</Badge></dd>
       </dl>
@@ -128,6 +169,64 @@ type BackendResultInput = {
   payload?: unknown;
 };
 
+/**
+ * Shared submit plumbing (BUG-03 fix):
+ * - `pending` disables the submit button and prevents double submission.
+ * - Success closes the dialog and reports the result through a notification.
+ * - Failure normalizes the error and hands it to `onResult` for the result modal.
+ * - `payload` is checked for placeholder IDs (BUG-04) before any IPC call.
+ */
+function useDialogSubmit() {
+  const [pending, setPending] = useState(false);
+  const { notify } = useApp();
+
+  const submit = async (
+    payload: Record<string, unknown>,
+    run: () => Promise<unknown>,
+    opts: { successMessage: string; successTitle: string; source: string; onSuccess?: (result: unknown) => void },
+    fail: (res: BackendResultInput) => void,
+  ): Promise<void> => {
+    if (pending) {
+      return;
+    }
+    if (containsPlaceholderId(payload)) {
+      notify(
+        "warning",
+        "Missing selection",
+        "This action requires a real project/sample selection. Placeholder identifiers are never sent to the backend.",
+        opts.source,
+      );
+      return;
+    }
+    setPending(true);
+    try {
+      const result = await run();
+      notify("success", opts.successTitle, opts.successMessage, opts.source);
+      opts.onSuccess?.(result);
+    } catch (err) {
+      const apiErr = normalizeApiError(err);
+      notify(
+        UNAVAILABLE_ERROR_CODES.has(apiErr.code) ? "warning" : "error",
+        opts.successTitle,
+        apiErr.message,
+        opts.source,
+      );
+      fail({
+        commandId: "",
+        milestone: "",
+        code: apiErr.code,
+        message: apiErr.message,
+        payload,
+        title: opts.successTitle,
+      });
+    } finally {
+      setPending(false);
+    }
+  };
+
+  return { pending, submit, notify };
+}
+
 function NewProjectDialog({
   onClose,
   onResult,
@@ -138,7 +237,7 @@ function NewProjectDialog({
   const [name, setName] = useState("");
   const [rootPath, setRootPath] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const { notify } = useApp();
+  const { pending, submit } = useDialogSubmit();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -153,20 +252,25 @@ function NewProjectDialog({
     }
     setError(null);
     const payload = { name: name.trim(), rootPath: rootPath.trim() };
-    try {
-      await projectsApi.create(payload);
-    } catch (err) {
-      const apiErr = normalizeApiError(err);
-      notify("warning", "project_create unavailable", apiErr.message, "projects");
-      onResult({
-        title: "Create Investigation Unavailable",
-        commandId: "project_create",
-        milestone: "M1/M2",
-        code: apiErr.code,
-        message: apiErr.message,
-        payload,
-      });
-    }
+    await submit(
+      payload,
+      () => projectsApi.create(payload),
+      {
+        successMessage: "project_create completed.",
+        successTitle: "Project created",
+        source: "projects",
+        onSuccess: onClose,
+      },
+      (res) =>
+        onResult({
+          title: "Create Investigation Unavailable",
+          commandId: "project_create",
+          milestone: "M1/M2",
+          code: res.code,
+          message: res.message,
+          payload,
+        }),
+    );
   };
 
   return (
@@ -176,8 +280,8 @@ function NewProjectDialog({
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" type="submit" form="new-project-form">
-            Validate &amp; Submit
+          <Button variant="primary" type="submit" form="new-project-form" disabled={pending}>
+            {pending ? "Submitting…" : "Validate & Submit"}
           </Button>
         </>
       }
@@ -220,7 +324,7 @@ function OpenProjectDialog({
 }) {
   const [rootPath, setRootPath] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const { notify } = useApp();
+  const { pending, submit } = useDialogSubmit();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -231,20 +335,25 @@ function OpenProjectDialog({
     }
     setError(null);
     const payload = { rootPath: rootPath.trim() };
-    try {
-      await projectsApi.open(payload);
-    } catch (err) {
-      const apiErr = normalizeApiError(err);
-      notify("warning", "project_open unavailable", apiErr.message, "projects");
-      onResult({
-        title: "Open Project Unavailable",
-        commandId: "project_open",
-        milestone: "M1/M2",
-        code: apiErr.code,
-        message: apiErr.message,
-        payload,
-      });
-    }
+    await submit(
+      payload,
+      () => projectsApi.open(payload),
+      {
+        successMessage: "project_open completed.",
+        successTitle: "Project opened",
+        source: "projects",
+        onSuccess: onClose,
+      },
+      (res) =>
+        onResult({
+          title: "Open Project Unavailable",
+          commandId: "project_open",
+          milestone: "M1/M2",
+          code: res.code,
+          message: res.message,
+          payload,
+        }),
+    );
   };
 
   return (
@@ -254,8 +363,8 @@ function OpenProjectDialog({
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" type="submit" form="open-project-form">
-            Validate &amp; Open
+          <Button variant="primary" type="submit" form="open-project-form" disabled={pending}>
+            {pending ? "Opening…" : "Validate & Open"}
           </Button>
         </>
       }
@@ -279,6 +388,21 @@ function OpenProjectDialog({
   );
 }
 
+/**
+ * BUG-04 fix: import/analysis/report dialogs require an active project. No project state
+ * exists in M0, so submission is disabled with an explicit reason instead of silently
+ * sending placeholder IDs like "<active-project-id>" to the backend.
+ */
+function ProjectRequiredHint({ milestone }: { milestone: string }) {
+  return (
+    <Banner tone="warning" title={`Requires an active project (${milestone})`}>
+      This action sends a real <span className="mono">projectId</span>. No investigation project
+      exists in the M0 build, so submission stays disabled instead of transmitting placeholder
+      identifiers. This becomes active once project commands land (M1/M2).
+    </Banner>
+  );
+}
+
 function ImportSamplesDialog({
   onClose,
   onResult,
@@ -288,7 +412,8 @@ function ImportSamplesDialog({
 }) {
   const [pathsText, setPathsText] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const { notify } = useApp();
+  const { pending, submit } = useDialogSubmit();
+  const hasActiveProject = false; // M0: project selection lands with M1/M2 backend.
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -308,21 +433,26 @@ function ImportSamplesDialog({
       }
     }
     setError(null);
-    const payload = { projectId: "<active-project-id>", paths: lines };
-    try {
-      await samplesApi.import(payload);
-    } catch (err) {
-      const apiErr = normalizeApiError(err);
-      notify("warning", "sample_import unavailable", apiErr.message, "samples");
-      onResult({
-        title: "Sample Import Unavailable",
-        commandId: "sample_import",
-        milestone: "M3",
-        code: apiErr.code,
-        message: apiErr.message,
-        payload,
-      });
-    }
+    const payload = { projectId: "", paths: lines };
+    await submit(
+      payload,
+      () => samplesApi.import(payload as unknown as { projectId: string; paths: string[] }),
+      {
+        successMessage: "sample_import queued.",
+        successTitle: "Sample import started",
+        source: "samples",
+        onSuccess: onClose,
+      },
+      (res) =>
+        onResult({
+          title: "Sample Import Unavailable",
+          commandId: "sample_import",
+          milestone: "M3",
+          code: res.code,
+          message: res.message,
+          payload,
+        }),
+    );
   };
 
   return (
@@ -332,12 +462,19 @@ function ImportSamplesDialog({
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" type="submit" form="import-samples-form">
-            Validate &amp; Import
+          <Button
+            variant="primary"
+            type="submit"
+            form="import-samples-form"
+            disabled={pending || !hasActiveProject}
+            title={hasActiveProject ? undefined : "Requires an active investigation project (M1/M2)"}
+          >
+            {pending ? "Importing…" : "Validate & Import"}
           </Button>
         </>
       }
     >
+      <ProjectRequiredHint milestone="M1/M2 → M3" />
       <Banner tone="info" title="Read-only safety invariant">
         TraceWeave never reads sample bytes inside JavaScript and never executes imported files. Hashing and format detection execute strictly in Rust (<span className="mono">tw-core</span>, M3).
       </Banner>
@@ -377,7 +514,8 @@ function StartAnalysisDialog({
 
   const [selected, setSelected] = useState<AnalysisKind[]>(initial);
   const [error, setError] = useState<string | null>(null);
-  const { notify } = useApp();
+  const { pending, submit } = useDialogSubmit();
+  const hasActiveProject = false; // M0: project/sample selection lands with M1–M3 backend.
 
   const toggleKind = (id: AnalysisKind) => {
     setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -390,25 +528,26 @@ function StartAnalysisDialog({
       return;
     }
     setError(null);
-    const payload = {
-      projectId: "<active-project-id>",
-      sampleId: "<selected-sample-id>",
-      kinds: selected,
-    };
-    try {
-      await analysisApi.start(payload);
-    } catch (err) {
-      const apiErr = normalizeApiError(err);
-      notify("warning", "analysis_start unavailable", apiErr.message, "analysis");
-      onResult({
-        title: "Analysis Job Unavailable",
-        commandId: "analysis_start",
-        milestone: "M4/M5",
-        code: apiErr.code,
-        message: apiErr.message,
-        payload,
-      });
-    }
+    const payload = { projectId: "", sampleId: "", kinds: selected };
+    await submit(
+      payload,
+      () => analysisApi.start(payload as unknown as { projectId: string; sampleId: string; kinds: AnalysisKind[] }),
+      {
+        successMessage: "analysis_start queued.",
+        successTitle: "Analysis job started",
+        source: "analysis",
+        onSuccess: onClose,
+      },
+      (res) =>
+        onResult({
+          title: "Analysis Job Unavailable",
+          commandId: "analysis_start",
+          milestone: "M4/M5",
+          code: res.code,
+          message: res.message,
+          payload,
+        }),
+    );
   };
 
   return (
@@ -419,12 +558,19 @@ function StartAnalysisDialog({
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" type="submit" form="start-analysis-form">
-            Validate &amp; Queue Job
+          <Button
+            variant="primary"
+            type="submit"
+            form="start-analysis-form"
+            disabled={pending || !hasActiveProject}
+            title={hasActiveProject ? undefined : "Requires an active project and sample (M1–M3)"}
+          >
+            {pending ? "Queuing…" : "Validate & Queue Job"}
           </Button>
         </>
       }
     >
+      <ProjectRequiredHint milestone="M1–M3 → M4/M5" />
       <Banner tone="info" title="Rust allowlist contract (M4/M5)">
         Only allowlisted analysis kinds from <span className="mono">docs/API_CONTRACT.md</span> are submitted. Results are stored as raw <span className="mono">observation</span> evidence records with offsets and tool provenance.
       </Banner>
@@ -466,12 +612,13 @@ function GenerateReportDialog({
   const [format, setFormat] = useState<ReportFormat>("json");
   const [includeNotes, setIncludeNotes] = useState(true);
   const [includeRelationships, setIncludeRelationships] = useState(true);
-  const { notify } = useApp();
+  const { pending, submit } = useDialogSubmit();
+  const hasActiveProject = false; // M0: project selection lands with M1/M2 backend.
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const payload = {
-      projectId: "<active-project-id>",
+      projectId: "",
       format,
       options: {
         includeProvenance: true,
@@ -481,20 +628,25 @@ function GenerateReportDialog({
         includeRelationships,
       },
     };
-    try {
-      await reportsApi.generate(payload);
-    } catch (err) {
-      const apiErr = normalizeApiError(err);
-      notify("warning", "report_generate unavailable", apiErr.message, "reports");
-      onResult({
-        title: "Report Generation Unavailable",
-        commandId: "report_generate",
-        milestone: "M9",
-        code: apiErr.code,
-        message: apiErr.message,
-        payload,
-      });
-    }
+    await submit(
+      payload,
+      () => reportsApi.generate(payload as unknown as { projectId: string; format: ReportFormat }),
+      {
+        successMessage: "report_generate queued.",
+        successTitle: "Report generation started",
+        source: "reports",
+        onSuccess: onClose,
+      },
+      (res) =>
+        onResult({
+          title: "Report Generation Unavailable",
+          commandId: "report_generate",
+          milestone: "M9",
+          code: res.code,
+          message: res.message,
+          payload,
+        }),
+    );
   };
 
   return (
@@ -504,12 +656,19 @@ function GenerateReportDialog({
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" type="submit" form="generate-report-form">
-            Validate &amp; Export
+          <Button
+            variant="primary"
+            type="submit"
+            form="generate-report-form"
+            disabled={pending || !hasActiveProject}
+            title={hasActiveProject ? undefined : "Requires an active investigation project (M1/M2)"}
+          >
+            {pending ? "Exporting…" : "Validate & Export"}
           </Button>
         </>
       }
     >
+      <ProjectRequiredHint milestone="M1/M2 → M9" />
       <form id="generate-report-form" onSubmit={(e) => void handleSubmit(e)} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         <label className="field">
           <span className="field-label">Export Format</span>

@@ -34,15 +34,33 @@ export interface ApiError {
   retryable: boolean;
 }
 
-/** Commands actually registered in `apps/desktop/src-tauri/src/lib.rs` (M0). */
-export const REGISTERED_M0_COMMANDS = new Set<string>(["app_info"]);
+/** Codes that mean "the command cannot run here at all" (no side effects happened). */
+export const UNAVAILABLE_ERROR_CODES: ReadonlySet<string> = new Set([
+  "NO_TAURI_RUNTIME",
+  "BACKEND_NOT_IMPLEMENTED",
+]);
+
+/**
+ * Commands actually registered in `apps/desktop/src-tauri/src/lib.rs`.
+ * Kept in sync by `tests/frontend.test.mjs` against the real `generate_handler!` list.
+ */
+export const REGISTERED_COMMANDS: ReadonlySet<string> = new Set<string>(["app_info"]);
 
 /** Returns true when running inside the Tauri WebView runtime. */
 export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
-/** Normalize unknown thrown IPC values into a structured ApiError without fabricating details. */
+const ERROR_CODE_PATTERN = /^[A-Z][A-Z0-9_]*$/;
+
+/**
+ * Normalize unknown thrown IPC values into a structured ApiError without fabricating details.
+ *
+ * Hardened against API-06: only objects whose `code` is a known-or-syntactically-valid
+ * SCREAMING_SNAKE string and whose `retryable` is a real boolean are trusted as ApiError.
+ * Anything else (DOMException, plain string, Tauri transport failure) becomes a clearly
+ * labeled INTERNAL_ERROR with the original value preserved in `details`.
+ */
 export function normalizeApiError(error: unknown): ApiError {
   if (
     typeof error === "object" &&
@@ -51,23 +69,47 @@ export function normalizeApiError(error: unknown): ApiError {
     "message" in error &&
     "retryable" in error
   ) {
-    const candidate = error as ApiError;
+    const candidate = error as { code?: unknown; message?: unknown; retryable?: unknown; details?: unknown };
+    const codeOk =
+      typeof candidate.code === "string" && ERROR_CODE_PATTERN.test(candidate.code);
+    const retryableOk = typeof candidate.retryable === "boolean";
+    if (codeOk && retryableOk) {
+      return {
+        code: candidate.code as ApiError["code"],
+        message: String(candidate.message),
+        details: candidate.details,
+        retryable: candidate.retryable === true,
+      };
+    }
+    // Shape looked like an ApiError but fields were malformed (e.g. numeric DOMException
+    // code) — do NOT trust it as a structured backend error.
     return {
-      code: candidate.code,
-      message: String(candidate.message),
-      details: candidate.details,
-      retryable: Boolean(candidate.retryable),
+      code: "INTERNAL_ERROR",
+      message: String(candidate.message ?? "Malformed structured error from IPC bridge."),
+      details: error,
+      retryable: false,
     };
   }
-  const message =
-    error instanceof Error
-      ? error.message
-      : typeof error === "string"
-        ? error
-        : "Unexpected IPC error";
+  if (error instanceof Error) {
+    return {
+      code: "INTERNAL_ERROR",
+      message: error.message,
+      details: error,
+      retryable: false,
+    };
+  }
+  if (typeof error === "string") {
+    // Tauri reports unregistered commands / transport failures as plain strings.
+    return {
+      code: "INTERNAL_ERROR",
+      message: `IPC transport error: ${error}`,
+      details: error,
+      retryable: false,
+    };
+  }
   return {
     code: "INTERNAL_ERROR",
-    message,
+    message: "Unexpected IPC error",
     details: error,
     retryable: false,
   };
@@ -92,14 +134,14 @@ export async function getAppInfo(): Promise<AppInfo> {
 }
 
 /**
- * Invoke any Tauri command against the real backend.
+ * Invoke a Tauri command against the real backend.
  * Throws structured `NO_TAURI_RUNTIME` outside Tauri or `BACKEND_NOT_IMPLEMENTED`
- * when the command is known to be absent from the M0 Rust binary (unless `forceProbe` is true).
+ * when the command is known to be absent from the Rust binary's registered handler list.
  */
 export async function invokeTauriCommand<TResult>(
   command: string,
   args?: Record<string, unknown>,
-  options?: { forceProbe?: boolean; milestone?: string },
+  options?: { milestone?: string },
 ): Promise<TResult> {
   if (!isTauriRuntime()) {
     const err: ApiError = {
@@ -111,11 +153,11 @@ export async function invokeTauriCommand<TResult>(
     throw err;
   }
 
-  if (!options?.forceProbe && !REGISTERED_M0_COMMANDS.has(command)) {
+  if (!REGISTERED_COMMANDS.has(command)) {
     const milestoneSuffix = options?.milestone ? ` (${options.milestone})` : "";
     const err: ApiError = {
       code: "BACKEND_NOT_IMPLEMENTED",
-      message: `Backend command "${command}" is not registered in the current M0 Rust build${milestoneSuffix}.`,
+      message: `Backend command "${command}" is not registered in the current Rust build${milestoneSuffix}.`,
       details: { command, milestone: options?.milestone, payload: args },
       retryable: false,
     };
@@ -127,4 +169,52 @@ export async function invokeTauriCommand<TResult>(
   } catch (error) {
     throw normalizeApiError(error);
   }
+}
+
+/**
+ * SEC-03 fix: "probing" a command must never execute it.
+ *
+ * Availability is answered from the compile-time registration manifest
+ * (`REGISTERED_COMMANDS`, verified against `generate_handler!` by tests). The only
+ * command ever actually invoked through IPC is the registered, read-only, no-argument
+ * `app_info`; the caller implements that separately via `getAppInfo()`.
+ */
+export type ProbeAvailability =
+  | { kind: "registered"; message: string }
+  | { kind: "not-registered"; message: string; milestone?: string };
+
+export function checkCommandAvailability(
+  commandId: string,
+  milestone?: string,
+): ProbeAvailability {
+  if (REGISTERED_COMMANDS.has(commandId)) {
+    return {
+      kind: "registered",
+      message:
+        "Registered in the Rust command manifest. Use its real wrapper (or the live app_info call) to exercise it.",
+    };
+  }
+  return {
+    kind: "not-registered",
+    message:
+      "Not registered in the current Rust build; invoking it would fail. No IPC call was made.",
+    milestone,
+  };
+}
+
+/**
+ * BUG-04 regression guard: detect placeholder literals such as "<active-project-id>"
+ * anywhere in a request payload so they can never be sent to the backend as real IDs.
+ */
+export function containsPlaceholderId(value: unknown): boolean {
+  if (typeof value === "string") {
+    return /^<[\w-]+>$/.test(value);
+  }
+  if (Array.isArray(value)) {
+    return value.some((item) => containsPlaceholderId(item));
+  }
+  if (typeof value === "object" && value !== null) {
+    return Object.values(value).some((item) => containsPlaceholderId(item));
+  }
+  return false;
 }

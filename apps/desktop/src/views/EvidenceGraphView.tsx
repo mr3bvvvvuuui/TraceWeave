@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
 import { IconFit, IconGraph, IconZoomIn, IconZoomOut } from "../components/Icons";
@@ -11,6 +11,9 @@ import {
 } from "../lib/contracts";
 import { useApp } from "../state/AppContext";
 
+/** Documented viewBox of the schema canvas (`viewBox` attribute on the <svg>). */
+const VB = { x: 35, y: 30, w: 905, h: 310 } as const;
+
 export function EvidenceGraphView() {
   const { inspect, inspector } = useApp();
   const [mode, setMode] = useState<"investigation" | "schema">("investigation");
@@ -18,12 +21,70 @@ export function EvidenceGraphView() {
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const dragRef = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
 
   const selectedSchemaNodeId = inspector.kind === "schemaNode" ? inspector.nodeId : null;
 
   const resetView = () => {
     setZoom(1);
     setPan({ x: 0, y: 0 });
+  };
+
+  // BUG-08 fix: zoom/pan controls only exist in schema mode. In investigation mode there
+  // is no graph to control (data arrives with graph_query in M7), so the controls are
+  // disabled instead of silently mutating a percentage label.
+  const controlsEnabled = mode === "schema";
+
+  // BUG-09 fix: zoom keeps the current viewport-center content point stable instead of
+  // scaling around the origin, so the diagram no longer slides off centre.
+  const zoomBy = useCallback(
+    (delta: number) => {
+      setZoom((z0) => {
+        const z1 = Math.min(2, Math.max(0.5, Number((z0 + delta).toFixed(2))));
+        if (z1 === z0) {
+          return z0;
+        }
+        setPan((p0) => {
+          const centerX = VB.x + VB.w / 2;
+          const centerY = VB.y + VB.h / 2;
+          const contentX = (centerX - p0.x) / z0;
+          const contentY = (centerY - p0.y) / z0;
+          return {
+            x: centerX - contentX * z1,
+            y: centerY - contentY * z1,
+          };
+        });
+        return z1;
+      });
+    },
+    [],
+  );
+
+  // BUG-09 fix: dragging converts screen-pixel deltas into viewBox units using the SVG
+  // client transform, so pan speed matches the pointer regardless of window size.
+  const screenToViewBoxDelta = useCallback((dxClient: number, dyClient: number) => {
+    const svg = svgRef.current;
+    if (!svg) {
+      return { dx: 0, dy: 0 };
+    }
+    if (typeof svg.getScreenCTM === "function") {
+      const ctm = svg.getScreenCTM();
+      if (ctm && ctm.a !== 0 && ctm.d !== 0) {
+        return { dx: dxClient * ctm.a, dy: dyClient * ctm.d };
+      }
+    }
+    const rect = typeof svg.getBoundingClientRect === "function" ? svg.getBoundingClientRect() : null;
+    if (rect && rect.width > 0 && rect.height > 0) {
+      return { dx: dxClient * (VB.w / rect.width), dy: dyClient * (VB.h / rect.height) };
+    }
+    return { dx: 0, dy: 0 };
+  }, []);
+
+  const handleSelectEdgeFilter = (value: string) => {
+    setEdgeFilter(value);
+    if (value !== "all") {
+      inspect({ kind: "relationship", relationshipId: value });
+    }
   };
 
   return (
@@ -44,12 +105,9 @@ export function EvidenceGraphView() {
               className="select mono"
               aria-label="Edge relationship filter"
               value={edgeFilter}
-              onChange={(e) => {
-                setEdgeFilter(e.target.value);
-                if (e.target.value !== "all") {
-                  inspect({ kind: "relationship", relationshipId: e.target.value });
-                }
-              }}
+              disabled={!controlsEnabled}
+              title={controlsEnabled ? undefined : "No graph data to filter yet (arrives with graph_query in M7)"}
+              onChange={(e) => handleSelectEdgeFilter(e.target.value)}
             >
               <option value="all">All edge types ({RELATIONSHIP_TYPES.length})</option>
               {RELATIONSHIP_TYPES.map((rel) => (
@@ -80,24 +138,49 @@ export function EvidenceGraphView() {
       <div style={{ flex: 1, minHeight: 0, padding: "12px 20px 16px", display: "flex", flexDirection: "column", gap: 8 }}>
         <div className="graph-canvas-wrap">
           <div className="graph-hud" role="toolbar" aria-label="Graph zoom controls">
-            <Button iconOnly size="sm" variant="ghost" onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.15).toFixed(2))))} aria-label="Zoom out">
+            <Button
+              iconOnly
+              size="sm"
+              variant="ghost"
+              onClick={() => zoomBy(-0.15)}
+              disabled={!controlsEnabled}
+              title={controlsEnabled ? undefined : "No graph loaded yet (M7)"}
+              aria-label="Zoom out"
+            >
               <IconZoomOut size={13} />
             </Button>
             <span className="mono text-muted" style={{ fontSize: 11, minWidth: 42, textAlign: "center" }}>
-              {Math.round(zoom * 100)}%
+              {controlsEnabled ? `${Math.round(zoom * 100)}%` : "—"}
             </span>
-            <Button iconOnly size="sm" variant="ghost" onClick={() => setZoom((z) => Math.min(2, Number((z + 0.15).toFixed(2))))} aria-label="Zoom in">
+            <Button
+              iconOnly
+              size="sm"
+              variant="ghost"
+              onClick={() => zoomBy(0.15)}
+              disabled={!controlsEnabled}
+              title={controlsEnabled ? undefined : "No graph loaded yet (M7)"}
+              aria-label="Zoom in"
+            >
               <IconZoomIn size={13} />
             </Button>
-            <Button iconOnly size="sm" variant="ghost" onClick={resetView} aria-label="Reset viewport">
+            <Button
+              iconOnly
+              size="sm"
+              variant="ghost"
+              onClick={resetView}
+              disabled={!controlsEnabled}
+              title={controlsEnabled ? undefined : "No graph loaded yet (M7)"}
+              aria-label="Reset viewport"
+            >
               <IconFit size={13} />
             </Button>
           </div>
 
           {mode === "schema" ? (
             <svg
+              ref={svgRef}
               className="graph-svg"
-              viewBox="35 30 905 310"
+              viewBox={`${VB.x} ${VB.y} ${VB.w} ${VB.h}`}
               onMouseDown={(e) => {
                 dragRef.current = { x: e.clientX, y: e.clientY, px: pan.x, py: pan.y };
               }}
@@ -105,9 +188,13 @@ export function EvidenceGraphView() {
                 if (!dragRef.current) {
                   return;
                 }
+                const d = screenToViewBoxDelta(
+                  e.clientX - dragRef.current.x,
+                  e.clientY - dragRef.current.y,
+                );
                 setPan({
-                  x: dragRef.current.px + (e.clientX - dragRef.current.x),
-                  y: dragRef.current.py + (e.clientY - dragRef.current.y),
+                  x: dragRef.current.px + d.dx,
+                  y: dragRef.current.py + d.dy,
                 });
               }}
               onMouseUp={() => { dragRef.current = null; }}
@@ -226,7 +313,7 @@ export function EvidenceGraphView() {
           <span>
             {mode === "schema"
               ? "Documentation reference from docs/API_CONTRACT.md (NOT investigation findings). Drag canvas to pan · Click a DTO box to inspect fields."
-              : "Bounded graph query enforces maxNodes/maxDepth and explicit truncation markers (docs/PERFORMANCE_PLAN.md)."}
+              : "Bounded graph query enforces maxNodes/maxDepth and explicit truncation markers (docs/PERFORMANCE_PLAN.md). Controls enable once graph data loads (M7)."}
           </span>
           <span className="mono">Edges: {edgeFilter}</span>
         </div>

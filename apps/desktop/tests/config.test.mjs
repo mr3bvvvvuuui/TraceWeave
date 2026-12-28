@@ -23,20 +23,22 @@ test("tauri.conf.json is Tauri 2 config with matching build commands and window 
   assert.equal(conf.app.windows[0].label, "main");
 });
 
-test("Tauri capability allows only core:default (no shell/fs/process plugin permissions)", () => {
+test("Tauri capability is exactly core:default (SEC-07: no permissive matching)", () => {
   assert.deepEqual(cap.windows, ["main"]);
-  for (const permission of cap.permissions) {
-    assert.ok(
-      permission === "core:default" || permission.startsWith("core:"),
-      `unexpected non-core permission: ${permission}`,
-    );
-    assert.ok(!permission.includes("shell"), "shell permission is forbidden");
-  }
+  assert.deepEqual(cap.permissions, ["core:default"]);
 });
 
 test("CSP and NSIS bundle target are configured", () => {
   assert.ok(conf.app.security.csp.includes("default-src 'self'"));
   assert.ok(conf.bundle.targets.includes("nsis"));
+});
+
+test("CSP explicitly allows the Tauri IPC transport (BUG-06)", () => {
+  const csp = conf.app.security.csp;
+  const connectSrc = csp.split(";").find((d) => d.trim().startsWith("connect-src"));
+  assert.ok(connectSrc, "connect-src directive present (without it the IPC falls back to postMessage with console violations)");
+  assert.match(connectSrc, /\bipc:/i, "ipc: source for Linux/WebKit");
+  assert.match(connectSrc, /http:\/\/ipc\.localhost/i, "http://ipc.localhost source for Windows/WebView2");
 });
 
 test("configured bundle icons exist and are non-empty", () => {

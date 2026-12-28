@@ -1,0 +1,5 @@
+# BUG-02 companion: give contributors a predictable toolchain.
+# `stable` tracks the newest stable release; the hard floor is enforced by
+# `rust-version = "1.97"` in Cargo.toml (any older toolchain errors out).
+[toolchain]
+channel = "stable"

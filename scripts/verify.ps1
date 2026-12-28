@@ -27,10 +27,11 @@ function Invoke-Step {
 }
 
 Invoke-Step "cargo fmt --all -- --check" { cargo fmt --all -- --check }
-Invoke-Step "cargo check --workspace" { cargo check --workspace }
-Invoke-Step "cargo test --workspace" { cargo test --workspace }
-Invoke-Step "cargo clippy --workspace --all-targets -- -D warnings" {
-    cargo clippy --workspace --all-targets -- -D warnings
+# --locked (SEC-01): builds must use the committed Cargo.lock, never a fresh resolve.
+Invoke-Step "cargo check --workspace --locked" { cargo check --workspace --locked }
+Invoke-Step "cargo test --workspace --locked" { cargo test --workspace --locked }
+Invoke-Step "cargo clippy --workspace --all-targets --locked -- -D warnings" {
+    cargo clippy --workspace --all-targets --locked -- -D warnings
 }
 
 $desktop = Join-Path $root "apps/desktop"

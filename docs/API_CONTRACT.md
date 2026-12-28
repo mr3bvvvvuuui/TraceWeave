@@ -30,11 +30,23 @@ interface Evidence { id: string; projectId: string; sessionId?: string; sampleId
 interface EvidenceRelationship { id: string; fromId: string; toId: string; type: string;
   confidence: Confidence; explanation: string; sourceObservationIds: string[]; ruleId: string; }
 
+interface GraphEdge { id: string; fromId: string; toId: string; type: string;
+  confidence: Confidence; explanation: string; ruleId: string;
+  sourceObservationIds: string[]; }
+
+interface TimelineEntry { id: string; ts: string; sourceKind: string; sourceRef: string;
+  evidenceId: string; sampleId?: string; eventType: string; summary: string;
+  confidence: Confidence; status: EvidenceStatus; }
+
 interface Job { id: string; projectId: string; kind: string; state: JobState;
   progress?: number; phase?: string; message?: string; createdAt: string; updatedAt: string; }
 
 interface ToolStatus { name: string; available: boolean; path?: string; version?: string; reason?: string; }
 ```
+
+**Provenance rules (enforced in Rust when these DTOs land):**
+- Every `GraphEdge` carries `sourceObservationIds` and must resolve to at least one persisted observation.
+- Every `TimelineEntry` requires `evidenceId`; the backend rejects unsourced timeline rows.
 
 ## 3. Commands (by domain)
 
@@ -94,7 +106,7 @@ interface ToolStatus { name: string; available: boolean; path?: string; version?
 
 ## 4. Events (Tauri emit/subscribe)
 - `job://updated` payload `Job` (state/progress/phase).
-- `job://log` payload `{ jobId, line, level, ts }`.
+- `job://log` payload `{ jobId, seq, line, level, ts }` (API-08: `seq` is a monotonically increasing per-job sequence number so the UI can merge `job_logs({ after })` pagination without duplicates or gaps).
 - `evidence://created` payload `{ projectId, evidenceIds: string[] }` (UI may refresh).
 - `tool://status` payload `ToolStatus`.
 

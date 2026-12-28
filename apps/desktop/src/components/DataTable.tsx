@@ -119,25 +119,71 @@ export function DataTable<T>({
     [onSortChange, sort],
   );
 
-  const handleRowKeyDown = useCallback(
-    (event: React.KeyboardEvent<HTMLDivElement>, index: number) => {
-      if (!onSelectRow) {
+  // BUG-01 fix: keyboard navigation must move DOM focus along with the selection, so
+  // consecutive key events continue from the newly focused row and virtualization keeps
+  // the focused row mounted. `pendingFocusIndex` drives a post-render effect that
+  // focuses and scrolls the requested row into view; it is cleared only once the row
+  // element actually exists (it may first need a virtualization window update).
+  const [pendingFocusIndex, setPendingFocusIndex] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (pendingFocusIndex === null) {
+      return;
+    }
+    const el = scrollRef.current?.querySelector<HTMLElement>(
+      `[data-row-index="${pendingFocusIndex}"]`,
+    );
+    if (el) {
+      el.focus({ preventScroll: true });
+      el.scrollIntoView({ block: "nearest" });
+      setPendingFocusIndex(null);
+    }
+  }, [pendingFocusIndex, startIdx, endIdx, sortedRows]);
+
+  const moveRowFocus = useCallback(
+    (event: React.KeyboardEvent<HTMLDivElement>, nextIndex: number) => {
+      event.preventDefault();
+      const target = sortedRows[nextIndex];
+      if (!target) {
         return;
       }
+      onSelectRow?.(target);
+      // If the target row is outside the rendered window, scroll it into range first;
+      // the focus effect completes after the window re-render mounts the row.
+      const scrollEl = scrollRef.current;
+      if (scrollEl && (nextIndex < startIdx || nextIndex >= endIdx)) {
+        const viewport = scrollEl.clientHeight;
+        const rowTop = nextIndex * rowHeight;
+        let targetScrollTop = scrollEl.scrollTop;
+        if (rowTop < scrollEl.scrollTop) {
+          targetScrollTop = rowTop;
+        } else if (rowTop + rowHeight > scrollEl.scrollTop + viewport) {
+          targetScrollTop = rowTop + rowHeight - viewport;
+        }
+        scrollEl.scrollTop = targetScrollTop;
+        setScrollTop(targetScrollTop);
+      }
+      setPendingFocusIndex(nextIndex);
+    },
+    [endIdx, onSelectRow, rowHeight, sortedRows, startIdx],
+  );
+
+  const handleRowKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLDivElement>, index: number) => {
       if (event.key === "ArrowDown" && index < sortedRows.length - 1) {
-        event.preventDefault();
-        const nextRow = sortedRows[index + 1];
-        onSelectRow(nextRow);
+        moveRowFocus(event, index + 1);
       } else if (event.key === "ArrowUp" && index > 0) {
-        event.preventDefault();
-        const prevRow = sortedRows[index - 1];
-        onSelectRow(prevRow);
+        moveRowFocus(event, index - 1);
+      } else if (event.key === "Home") {
+        moveRowFocus(event, 0);
+      } else if (event.key === "End") {
+        moveRowFocus(event, sortedRows.length - 1);
       } else if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
-        onSelectRow(sortedRows[index]);
+        onSelectRow?.(sortedRows[index]);
       }
     },
-    [onSelectRow, sortedRows],
+    [moveRowFocus, onSelectRow, sortedRows],
   );
 
   const columnStyle = (col: ColumnDef<T>) => ({
@@ -159,13 +205,16 @@ export function DataTable<T>({
           <div className="data-table-head" role="row">
             {columns.map((col) => {
               const isSorted = sort?.columnId === col.id;
+              // BUG-07 fix: a header is interactive only when the view actually provides
+              // a sort handler. sortable-but-dead headers previously looked enabled.
+              const sortEnabled = col.sortable === true && typeof onSortChange === "function";
               return (
                 <button
                   key={col.id}
                   type="button"
                   role="columnheader"
                   aria-sort={
-                    !col.sortable
+                    !sortEnabled
                       ? undefined
                       : isSorted
                         ? sort.direction === "asc"
@@ -173,11 +222,16 @@ export function DataTable<T>({
                           : "descending"
                         : "none"
                   }
-                  disabled={!col.sortable}
+                  disabled={!sortEnabled}
+                  title={
+                    col.sortable && !sortEnabled
+                      ? "Sorting is not wired up for this view yet"
+                      : undefined
+                  }
                   onClick={() => handleSortClick(col)}
                   className={[
                     "data-table-th",
-                    col.sortable ? "sortable" : "",
+                    sortEnabled ? "sortable" : "",
                     col.align === "right" ? "align-right" : "",
                   ]
                     .filter(Boolean)
@@ -211,6 +265,7 @@ export function DataTable<T>({
                     key={rowId}
                     role="row"
                     tabIndex={0}
+                    data-row-index={index}
                     aria-selected={selected}
                     className={`data-table-row ${selected ? "selected" : ""}`.trim()}
                     style={{ top: index * rowHeight, height: rowHeight }}

@@ -150,7 +150,9 @@ export interface TimelineEntry {
   ts: string;
   sourceKind: string;
   sourceRef: string;
-  evidenceId?: string;
+  /** API-02: required — a timeline entry without provenance must not exist; the backend
+   *  rejects unsourced entries (every timeline row is backed by an evidence record). */
+  evidenceId: string;
   sampleId?: string;
   eventType: string;
   summary: string;
@@ -176,6 +178,9 @@ export interface GraphEdge {
   confidence: Confidence;
   explanation: string;
   ruleId: string;
+  /** API-01: provenance — every graph edge must resolve to the observation(s) it was
+   *  derived from (same field as `EvidenceRelationship.sourceObservationIds`). */
+  sourceObservationIds: string[];
 }
 
 export interface Note {

@@ -8,7 +8,7 @@ import {
   resolveTheme,
   saveUiPreferences,
 } from "../lib/preferences";
-import { getAppInfo, isTauriRuntime, normalizeApiError, type ApiError, type AppInfo } from "../lib/tauri";
+import { checkCommandAvailability, getAppInfo, isTauriRuntime, normalizeApiError, type ApiError, type AppInfo } from "../lib/tauri";
 import type {
   ActiveModal,
   AppNotification,
@@ -29,7 +29,9 @@ export interface AppInfoState {
 
 export interface CommandProbeResult {
   commandId: string;
-  status: "probing" | "available" | "unavailable";
+  /** `available` = really invoked and responded. `registered`/`unregistered` are
+   *  manifest-only answers (SEC-03): the command was never invoked. */
+  status: "probing" | "available" | "unavailable" | "registered" | "unregistered";
   message: string;
   code?: string;
   checkedAt: string;
@@ -132,6 +134,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   });
 
   const chordRef = useRef<{ key: string; timer: number } | null>(null);
+  // Tracks the last app_info version we announced, so StrictMode double-mounts (BUG-12)
+  // and manual refreshes do not spam duplicate "Runtime connected" notifications.
+  const connectedVersionRef = useRef<string | null>(null);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((item) => item.id !== id));
@@ -176,7 +181,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         error: null,
         lastCheckedAt: new Date().toISOString(),
       });
-      notify("success", "Runtime connected", `Loaded app_info v${data.version} (${data.platform}/${data.arch}).`, "app_info");
+      // BUG-12 fix: dev StrictMode mounts effects twice; only notify the first time a
+      // given runtime version is observed so the user does not see duplicate notices.
+      if (connectedVersionRef.current !== data.version) {
+        connectedVersionRef.current = data.version;
+        notify("success", "Runtime connected", `Loaded app_info v${data.version} (${data.platform}/${data.arch}).`, "app_info");
+      }
     } catch (error) {
       const normalized = normalizeApiError(error);
       setAppInfo({
@@ -290,33 +300,37 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const probeBackendCommand = useCallback(
     async (commandId: string) => {
       const now = new Date().toISOString();
-      if (runtime !== "tauri") {
+
+      // SEC-03 fix: "checking" a command must never invoke it. Only `app_info` — a
+      // registered, read-only, no-argument command — is actually executed. Everything
+      // else is answered from the compile-time registration manifest, so a control
+      // presented as an availability check can never trigger side effects such as
+      // diagnostics_export writing a file or tools_probe starting external programs.
+      if (commandId === "app_info") {
+        if (runtime !== "tauri") {
+          setProbeResults((prev) => ({
+            ...prev,
+            [commandId]: {
+              commandId,
+              status: "unavailable",
+              code: "NO_TAURI_RUNTIME",
+              message: "Cannot invoke IPC commands outside the Tauri desktop host.",
+              checkedAt: now,
+            },
+          }));
+          notify("warning", "Check skipped", "`app_info` cannot be invoked in browser mode.", "ipc");
+          return;
+        }
         setProbeResults((prev) => ({
           ...prev,
           [commandId]: {
             commandId,
-            status: "unavailable",
-            code: "NO_TAURI_RUNTIME",
-            message: "Cannot probe IPC commands outside the Tauri desktop host.",
+            status: "probing",
+            message: "Invoking Tauri command…",
             checkedAt: now,
           },
         }));
-        notify("warning", "Probe skipped", `\`${commandId}\` cannot be probed in browser mode.`, "ipc");
-        return;
-      }
-
-      setProbeResults((prev) => ({
-        ...prev,
-        [commandId]: {
-          commandId,
-          status: "probing",
-          message: "Invoking Tauri command…",
-          checkedAt: now,
-        },
-      }));
-
-      try {
-        if (commandId === "app_info") {
+        try {
           const info = await systemApi.appInfo();
           setAppInfo({ status: "loaded", data: info, error: null, lastCheckedAt: now });
           setProbeResults((prev) => ({
@@ -328,33 +342,40 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               checkedAt: now,
             },
           }));
-        } else {
-          await systemApi.probeCommand(commandId);
+          notify("success", "Command available", "`app_info` responded from Rust.", "ipc");
+        } catch (error) {
+          const normalized = normalizeApiError(error);
           setProbeResults((prev) => ({
             ...prev,
             [commandId]: {
               commandId,
-              status: "available",
-              message: "Command responded from Tauri backend.",
+              status: "unavailable",
+              code: normalized.code,
+              message: normalized.message,
               checkedAt: now,
             },
           }));
+          notify("warning", `Check: ${commandId}`, normalized.message, "ipc");
         }
-        notify("success", "Command available", `\`${commandId}\` responded from Rust.`, "ipc");
-      } catch (error) {
-        const normalized = normalizeApiError(error);
-        setProbeResults((prev) => ({
-          ...prev,
-          [commandId]: {
-            commandId,
-            status: "unavailable",
-            code: normalized.code,
-            message: normalized.message,
-            checkedAt: now,
-          },
-        }));
-        notify("warning", `Probe: ${commandId}`, normalized.message, "ipc");
+        return;
       }
+
+      const availability = checkCommandAvailability(commandId);
+      setProbeResults((prev) => ({
+        ...prev,
+        [commandId]: {
+          commandId,
+          status: availability.kind === "registered" ? "registered" : "unregistered",
+          message: availability.message,
+          checkedAt: now,
+        },
+      }));
+      notify(
+        availability.kind === "registered" ? "info" : "warning",
+        availability.kind === "registered" ? "Command registered" : "Command not registered",
+        `\`${commandId}\`: ${availability.message}`,
+        "ipc",
+      );
     },
     [notify, runtime],
   );

@@ -5,6 +5,7 @@
 
 import { getAppInfo, invokeTauriCommand, type AppInfo } from "./tauri";
 import type {
+  AdapterAnalysisKind,
   AnalysisKind,
   BackendSettings,
   Evidence,
@@ -29,8 +30,9 @@ export const systemApi = {
   appInfo: (): Promise<AppInfo> => getAppInfo(),
   exportDiagnostics: (projectId?: string) =>
     invokeTauriCommand<{ path: string }>("diagnostics_export", { projectId }, { milestone: "M10" }),
-  probeCommand: (commandId: string) =>
-    invokeTauriCommand<unknown>(commandId, {}, { forceProbe: true }),
+  // SEC-03: the old invoke-based availability probe was removed. Availability checks
+  // never execute commands; they use `checkCommandAvailability()` from ./tauri, which
+  // reads the compile-time registration manifest only.
 };
 
 export const projectsApi = {
@@ -58,10 +60,11 @@ export const samplesApi = {
 };
 
 export const analysisApi = {
+  // API-05: accepts adapter-backed kinds as well; the backend validates the allowlist.
   start: (input: {
     projectId: string;
     sampleId: string;
-    kinds: AnalysisKind[];
+    kinds: (AnalysisKind | AdapterAnalysisKind)[];
     options?: Record<string, unknown>;
   }) => invokeTauriCommand<{ jobId: string }>("analysis_start", input, { milestone: "M4/M5" }),
   diff: (input: {

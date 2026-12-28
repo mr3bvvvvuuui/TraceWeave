@@ -9,7 +9,14 @@ export interface FrontendDiagnosticsSnapshot {
   note: string;
   runtime: {
     mode: "tauri" | "browser";
-    appInfo: AppInfo | null;
+    appInfo: {
+      version: string;
+      platform: string;
+      arch: string;
+      /** Never carries the real path: presence is recorded, the value is redacted (SEC-02). */
+      dataDir: string | null;
+      dataDirRedacted: boolean;
+    } | null;
     appInfoError: string | null;
     viewport: { width: number; height: number; devicePixelRatio: number } | null;
     colorSchemePreference: string;
@@ -20,9 +27,17 @@ export interface FrontendDiagnosticsSnapshot {
     plannedCommandsCount: number;
   };
   uiPreferences: UiPreferences;
-  notifications: AppNotification[];
+  /** SEC-02: metadata only (tone/source/timestamp). Titles and descriptions are dropped
+   *  because they can contain clipboard text, sample paths, or other case data. */
+  notifications: Array<Pick<AppNotification, "tone" | "source" | "ts">>;
 }
 
+/**
+ * SEC-02: the "sanitized" diagnostics export must not contain user-identifying data.
+ * `appInfo.dataDir` embeds the OS account name on Windows; notification titles and
+ * descriptions can embed copied text (clipboard) and, once analysis exists, sample
+ * paths or secret strings found inside samples. This snapshot keeps structural data only.
+ */
 export function buildFrontendDiagnostics(input: {
   runtimeMode: "tauri" | "browser";
   appInfo: AppInfo | null;
@@ -40,10 +55,20 @@ export function buildFrontendDiagnostics(input: {
     schemaVersion: "1.0.0",
     kind: "traceweave-frontend-diagnostics",
     generatedAt: new Date().toISOString(),
-    note: "Sanitized frontend runtime snapshot only. Contains no sample bytes, credentials, or backend database records.",
+    note:
+      "Sanitized frontend runtime snapshot only. Contains no sample bytes, credentials, backend database records, " +
+      "file-system paths (dataDir is redacted to a presence flag), or notification texts (only tone/source/timestamp).",
     runtime: {
       mode: input.runtimeMode,
-      appInfo: input.appInfo,
+      appInfo: input.appInfo
+        ? {
+            version: input.appInfo.version,
+            platform: input.appInfo.platform,
+            arch: input.appInfo.arch,
+            dataDir: input.appInfo.dataDir === null ? null : "<redacted>",
+            dataDirRedacted: input.appInfo.dataDir !== null,
+          }
+        : null,
       appInfoError: input.appInfoError,
       viewport:
         typeof window !== "undefined"
@@ -61,7 +86,11 @@ export function buildFrontendDiagnostics(input: {
       plannedCommandsCount: COMMAND_CONTRACTS.length - implemented.length,
     },
     uiPreferences: input.prefs,
-    notifications: input.notifications.slice(0, 50),
+    notifications: input.notifications.slice(0, 50).map((n) => ({
+      tone: n.tone,
+      source: n.source,
+      ts: n.ts,
+    })),
   };
 }
 

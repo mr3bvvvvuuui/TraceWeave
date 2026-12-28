@@ -37,4 +37,21 @@ mod tests {
         assert!(json.contains("\"dataDir\":null"));
         assert!(json.contains("\"platform\":\"windows\""));
     }
+
+    /// Regression: the IPC payload shape must stay stable (frontend `AppInfo` interface
+    /// in `apps/desktop/src/lib/tauri.ts` mirrors this exact contract).
+    #[test]
+    fn app_info_round_trips_with_data_dir() {
+        let info = AppInfo {
+            version: "1.2.3".to_owned(),
+            platform: "windows".to_owned(),
+            arch: "x86_64".to_owned(),
+            data_dir: Some("C:\\Users\\dev\\AppData\\Roaming\\dev.traceweave.app".to_owned()),
+        };
+        let json = serde_json::to_string(&info).expect("serialize");
+        assert!(json.contains("\"version\":\"1.2.3\""));
+        assert!(json.contains("\"dataDir\":\"C:\\\\Users"));
+        let parsed: AppInfo = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(parsed, info);
+    }
 }

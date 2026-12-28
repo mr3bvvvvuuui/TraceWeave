@@ -11,7 +11,10 @@ resolver = "2"
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.77"
+# BUG-02 fix: raised from 1.77 (never actually sufficient) to the true MSRV implied by
+# the committed Cargo.lock: tauri-utils -> cargo_metadata -> cargo-platform 0.3.5
+# declares rust-version 1.97 (verified by compiling the workspace with toolchain 1.97.0).
+rust-version = "1.97"
 license = "UNLICENSED"
 
 [workspace.dependencies]
