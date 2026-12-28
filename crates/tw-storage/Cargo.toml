@@ -1,0 +1,9 @@
+[package]
+name = "tw-storage"
+description = "SQLite storage, migrations, and repositories for TraceWeave"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]

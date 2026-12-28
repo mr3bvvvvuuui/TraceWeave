@@ -1,0 +1,206 @@
+/* TraceWeave Design System — Semantic Tokens
+ * Aesthetic: Graphite & charcoal workbench, restrained borders, neutral hierarchy.
+ * Dark mode is default; light mode preserves identical structural contrast.
+ */
+
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Surfaces (graphite / charcoal neutral ladder) */
+  --bg-canvas: #0f1114;
+  --bg-shell: #121519;
+  --bg-sidebar: #14171c;
+  --bg-surface: #171b20;
+  --bg-surface-raised: #1c2128;
+  --bg-surface-hover: #212730;
+  --bg-surface-active: #252c36;
+  --bg-input: #101317;
+  --bg-overlay: rgba(8, 10, 13, 0.72);
+  --bg-code: #0e1013;
+
+  /* Borders */
+  --border-subtle: #20252c;
+  --border-default: #282e37;
+  --border-strong: #353d49;
+  --border-focus: #5b8def;
+
+  /* Text */
+  --text-primary: #e6e9ee;
+  --text-secondary: #adb6c2;
+  --text-muted: #7d8796;
+  --text-subtle: #5d6675;
+  --text-on-accent: #ffffff;
+
+  /* Accent (restrained steel-blue — used only for active intent, focus, links) */
+  --accent: #4c82e8;
+  --accent-hover: #5f91ee;
+  --accent-muted: rgba(76, 130, 232, 0.14);
+  --accent-border: rgba(76, 130, 232, 0.36);
+
+  /* Semantic tones (muted, never neon) */
+  --success: #3fb27f;
+  --success-bg: rgba(63, 178, 127, 0.11);
+  --success-border: rgba(63, 178, 127, 0.28);
+
+  --warning: #d39a3b;
+  --warning-bg: rgba(211, 154, 59, 0.11);
+  --warning-border: rgba(211, 154, 59, 0.28);
+
+  --danger: #d96464;
+  --danger-bg: rgba(217, 100, 100, 0.12);
+  --danger-border: rgba(217, 100, 100, 0.3);
+
+  --info: #6d92c9;
+  --info-bg: rgba(109, 146, 201, 0.11);
+  --info-border: rgba(109, 146, 201, 0.26);
+
+  --neutral-pill-bg: #1e232a;
+  --neutral-pill-border: #2c333d;
+
+  /* Grid dots (Evidence Graph canvas) */
+  --canvas-dot: #262c35;
+
+  /* Elevation (restraint — prefer borders over heavy shadows) */
+  --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.48), 0 0 0 1px var(--border-strong);
+  --shadow-dialog: 0 24px 64px rgba(0, 0, 0, 0.56), 0 0 0 1px var(--border-strong);
+
+  /* Scrollbars */
+  --scrollbar-thumb: #2e3540;
+  --scrollbar-thumb-hover: #3e4756;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  /* Refined neutral graphite-tinted light surfaces (no harsh glare) */
+  --bg-canvas: #f4f5f7;
+  --bg-shell: #f7f8fa;
+  --bg-sidebar: #f0f2f5;
+  --bg-surface: #ffffff;
+  --bg-surface-raised: #fafbfc;
+  --bg-surface-hover: #eff1f4;
+  --bg-surface-active: #e7eaf0;
+  --bg-input: #ffffff;
+  --bg-overlay: rgba(17, 20, 24, 0.38);
+  --bg-code: #f1f3f6;
+
+  /* Borders */
+  --border-subtle: #e5e8ed;
+  --border-default: #d6dbe2;
+  --border-strong: #bfc7d2;
+  --border-focus: #2563eb;
+
+  /* Text */
+  --text-primary: #14181e;
+  --text-secondary: #434b57;
+  --text-muted: #636d7c;
+  --text-subtle: #697383;
+  --text-on-accent: #ffffff;
+
+  /* Accent */
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-muted: rgba(37, 99, 235, 0.08);
+  --accent-border: rgba(37, 99, 235, 0.28);
+
+  /* Semantic tones */
+  --success: #167c52;
+  --success-bg: rgba(22, 124, 82, 0.08);
+  --success-border: rgba(22, 124, 82, 0.24);
+
+  --warning: #9a6700;
+  --warning-bg: rgba(154, 103, 0, 0.08);
+  --warning-border: rgba(154, 103, 0, 0.22);
+
+  --danger: #b4232c;
+  --danger-bg: rgba(180, 35, 44, 0.07);
+  --danger-border: rgba(180, 35, 44, 0.24);
+
+  --info: #2d5fa5;
+  --info-bg: rgba(45, 95, 165, 0.08);
+  --info-border: rgba(45, 95, 165, 0.22);
+
+  --neutral-pill-bg: #eef0f3;
+  --neutral-pill-border: #d8dde4;
+
+  --canvas-dot: #d0d6df;
+
+  --shadow-popover: 0 10px 28px rgba(15, 20, 28, 0.14), 0 0 0 1px var(--border-default);
+  --shadow-dialog: 0 20px 56px rgba(15, 20, 28, 0.18), 0 0 0 1px var(--border-default);
+
+  --scrollbar-thumb: #c8cfd9;
+  --scrollbar-thumb-hover: #adb6c4;
+}
+
+/* Shared geometry, typography, and spacing scale */
+:root {
+  --font-sans: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "Cascadia Mono", "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-base: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-xl: 19px;
+
+  --mono-size: 12px;
+
+  --radius-xs: 3px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  --sidebar-width: 214px;
+  --sidebar-width-collapsed: 52px;
+  --topbar-height: 44px;
+  --statusbar-height: 26px;
+  --inspector-width: 308px;
+
+  --row-height: 32px;
+  --row-padding-x: 12px;
+
+  --z-base: 1;
+  --z-sticky: 10;
+  --z-drawer: 40;
+  --z-popover: 60;
+  --z-modal: 80;
+  --z-palette: 100;
+  --z-toast: 120;
+
+  --transition-fast: 110ms ease;
+}
+
+:root[data-density="comfortable"] {
+  --row-height: 40px;
+  --row-padding-x: 14px;
+}
+
+:root[data-mono-scale="sm"] {
+  --mono-size: 11.5px;
+}
+
+:root[data-mono-scale="md"] {
+  --mono-size: 12.5px;
+}
+
+:root[data-reduced-motion="true"] * {
+  transition-duration: 0.01ms !important;
+  animation-duration: 0.01ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

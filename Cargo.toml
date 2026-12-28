@@ -1,0 +1,19 @@
+[workspace]
+members = [
+  "crates/tw-types",
+  "crates/tw-core",
+  "crates/tw-storage",
+  "crates/tw-adapters",
+  "apps/desktop/src-tauri",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.77"
+license = "UNLICENSED"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

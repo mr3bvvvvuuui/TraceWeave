@@ -1,0 +1,9 @@
+[package]
+name = "tw-adapters"
+description = "Optional third-party analysis tool adapters for TraceWeave"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
