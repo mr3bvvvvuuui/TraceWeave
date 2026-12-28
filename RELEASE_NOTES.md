@@ -5,6 +5,10 @@ exactly what was verified, what was prepared, and what a Windows release owner m
 Do not distribute an installer built from this state without executing the Windows checklist in
 `TEST_REPORT.md` §7.
 
+**Windows build pipeline (2026-12-29):** `release/windows-x64/` + `.github/workflows/release-windows.yml`
+now produce `TraceWeave-Setup-x64.exe` on any `windows-latest` runner. See `BUILD_REPORT.md` for
+the environment investigation and `TEST_RESULTS.md` for the exact executed checks.
+
 ## What TraceWeave is (at this milestone)
 
 A local-first desktop workbench (Tauri 2 + React/TS frontend, Rust-first core) for evidence-driven

@@ -1,0 +1,109 @@
+# TraceWeave — Windows x64 release build.
+#
+# Builds the REAL Tauri 2 application (MSVC, NSIS bundling) on a GitHub Windows
+# runner and uploads the installer as a downloadable artifact named
+# TraceWeave-Setup-x64.exe. This workflow is the supported way to obtain the
+# installer; see release/windows-x64/README.md for the exact steps.
+#
+# What this job runs, in order: full frontend checks -> full Rust checks
+# (fmt / check / test / clippy, all --locked; the Windows runner links the
+# desktop crate, which Linux CI cannot) -> `tauri build --bundles nsis` ->
+# artifact staging + SHA256SUMS.txt.
+name: release-windows
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build-windows-x64:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - name: Install Rust stable (MSVC host; rust-toolchain.toml selects channel)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+          cache-on-failure: true
+
+      - name: Frontend checks (audit, typecheck, build, tests)
+        working-directory: apps/desktop
+        shell: pwsh
+        run: |
+          npm ci --no-audit --no-fund
+          npm audit --audit-level=high
+          npm run typecheck
+          npm test
+
+      - name: Rust checks (fmt, check, test, clippy — all --locked)
+        shell: pwsh
+        run: |
+          cargo fmt --all -- --check
+          cargo check --workspace --locked
+          cargo test --workspace --locked
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Build NSIS installer (Tauri bundles the app; CLI fetches NSIS itself)
+        working-directory: apps/desktop
+        shell: pwsh
+        run: |
+          npm run tauri -- build --bundles nsis
+
+      - name: Stage release artifacts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path release/windows-x64 | Out-Null
+
+          $nsisDir = "apps/desktop/src-tauri/target/release/bundle/nsis"
+          $installers = Get-ChildItem -Path $nsisDir -Filter "*-setup.exe" -ErrorAction Stop
+          if ($installers.Count -ne 1) {
+            throw "Expected exactly one NSIS installer in $nsisDir, found $($installers.Count)"
+          }
+          Copy-Item $installers[0].FullName release/windows-x64/TraceWeave-Setup-x64.exe
+
+          # Portable standalone binary (requires WebView2 Evergreen on the target machine;
+          # see release/windows-x64/README.md — this is NOT the installer).
+          $portables = Get-ChildItem -Path apps/desktop/src-tauri/target/release -Filter "traceweave*.exe" |
+            Where-Object { $_.Directory.Name -eq "release" }
+          if ($portables.Count -lt 1) {
+            throw "Portable traceweave*.exe not found in target/release"
+          }
+          Copy-Item $portables[0].FullName release/windows-x64/TraceWeave.exe
+
+      - name: Write SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $files = @("release/windows-x64/TraceWeave-Setup-x64.exe", "release/windows-x64/TraceWeave.exe")
+          $lines = foreach ($f in $files) {
+            $hash = (Get-FileHash -Algorithm SHA256 $f).Hash.ToLower()
+            "$hash  $((Split-Path $f -Leaf))"
+          }
+          $lines -join "`n" | Out-File -Encoding ascii release/windows-x64/SHA256SUMS.txt
+          Get-Content release/windows-x64/SHA256SUMS.txt
+
+      - name: Upload Windows x64 release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: TraceWeave-Windows-x64
+          path: |
+            release/windows-x64/TraceWeave-Setup-x64.exe
+            release/windows-x64/TraceWeave.exe
+            release/windows-x64/SHA256SUMS.txt
+          if-no-files-found: error

@@ -4,6 +4,12 @@ All notable changes to TraceWeave are documented here.
 
 ## [Unreleased]
 
+### 2026-12-29 — Windows x64 build pipeline (release preparation)
+- Added `.github/workflows/release-windows.yml`: builds the real Tauri 2 app on `windows-latest` (frontend gates + Rust fmt/check/test/clippy `--locked` on MSVC, `tauri build --bundles nsis`) and uploads `TraceWeave-Setup-x64.exe` + portable `TraceWeave.exe` + `SHA256SUMS.txt` as the downloadable `TraceWeave-Windows-x64` artifact.
+- Added `release/windows-x64/build-windows.ps1` (reproducible local Windows build with the same gates) and `release/windows-x64/README.md` (exact steps to obtain the installer).
+- Added `BUILD_REPORT.md` (environment investigation: Windows cross-compilation unavailable — no clang/lld/mingw/NSIS/wine and no root; pipeline prepared per request §8), `TEST_RESULTS.md` (exact executed checks incl. `actionlint` 0 issues and path/script cross-checks).
+- Re-validated everything after a sandbox recycle: fmt/check/clippy `--locked` PASS, 4 Rust tests PASS, MSRV proof on 1.97.0 PASS, `cargo audit` + `npm audit` 0 findings, 44/44 frontend tests PASS, production build PASS.
+
 ### 2026-12-29 — Stabilization pass (audit fixes, MSRV, tests, Windows release prep)
 Rust / packaging:
 - **SEC-01**: Committed `Cargo.lock` (379 packages); `scripts/verify.ps1` and CI now build with `--locked`.
