@@ -1,0 +1,56 @@
+# TraceWeave CI — the checks from docs/audit/MISSING_TESTS.md, codified.
+# Windows packaging (tauri build --bundles nsis) stays a documented manual step:
+# see RELEASE_NOTES.md and TEST_REPORT.md §7.
+name: ci
+on:
+  push:
+  pull_request:
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust toolchain (stable; MSRV floor is rust-version = 1.97)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Log toolchain version
+        run: cargo -V
+      - name: Install Tauri Linux build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+            librsvg2-dev libxdo-dev libssl-dev patchelf
+      - name: cargo fmt --check
+        run: cargo fmt --all -- --check
+      - name: cargo check --locked
+        run: cargo check --workspace --locked
+      - name: cargo test --locked
+        run: cargo test --workspace --locked
+      - name: cargo clippy --locked -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: cargo audit
+        uses: rustsec/audit-action@v1
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: npm ci
+        run: npm ci --no-audit --no-fund
+      - name: npm audit (high and above)
+        run: npm audit --audit-level=high
+      - name: typecheck
+        run: npm run typecheck
+      - name: test (builds production bundle first)
+        run: npm test

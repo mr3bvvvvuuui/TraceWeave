@@ -73,7 +73,7 @@ export async function copyToClipboard(text: string): Promise<boolean> {
  *
  * SECURITY NOTE (SEC-05): this is a usability guard only, never a security control.
  * The authoritative path policy (canonicalization, UNC/device rejection, containment)
- * must be enforced in Rust on the backend side (see SECURITY_AUDIT.md DR-02) because
+ * must be enforced in Rust on the backend side (see docs/audit/SECURITY_AUDIT.md DR-02) because
  * the WebView is not trusted. This check exists to give immediate feedback and to keep
  * obviously invalid strings from ever reaching an IPC call.
  */

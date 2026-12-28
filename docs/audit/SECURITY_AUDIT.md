@@ -2,6 +2,48 @@
 
 Audit date: 2026-12-28. Paths are relative to `apps/desktop/` unless they start with `crates/` or `docs/`.
 
+## Resolution status — stabilization pass 2026-12-29
+
+All statuses below were verified against the current source; supporting regression tests live in
+`apps/desktop/tests/` (44 frontend tests) and `crates/` (Rust unit tests). Implementation commit:
+`7c2cff2` ("Fix verified audit findings: BUG-01..10, SEC-02..07, API-01/02/05/06/08").
+
+| ID | Status | Evidence |
+|---|---|---|
+| SEC-01 | **Fixed** | `Cargo.lock` committed (379 packages); `scripts/verify.ps1` runs `cargo check/test/clippy --locked`; `cargo check --workspace --locked` passes. |
+| SEC-02 | **Fixed** | `src/lib/diagnostics.ts` redacts `dataDir` to `"<redacted>"` + `dataDirRedacted` flag; exports notification tone/source/ts only (no title/description). Sentinel tests: `tests/unit.test.mjs` (SEC-02 block). Browser-verified via clipboard hook. |
+| SEC-03 | **Fixed** | `systemApi.probeCommand` removed entirely; `checkCommandAvailability()` answers from the compile-time manifest; only registered, read-only `app_info` is ever invoked. Tests: `tests/unit.test.mjs` (SEC-03), `tests/components.test.mjs` (zero IPC calls for unregistered probe), `tests/frontend.test.mjs` (no `forceProbe`/probe-invoke patterns in source). |
+| SEC-04 | **Fixed** | `vite` 5.4.21 → 7.3.8, `@vitejs/plugin-react` → 5.x; `npm audit` reports **0 vulnerabilities**; typecheck/build/tests pass. |
+| SEC-05 | **Fixed (client layer)** | `validatePathInput` now also rejects UNC (`\\server\share`), NT object manager (`\??\`), and `//./` forms. Tests: `tests/unit.test.mjs` (SEC-05 block). **The authoritative path policy remains a Rust-side requirement (DR-02) before any path-taking command ships** — this check is usability only. |
+| SEC-06 | **Deferred (accepted risk for M0)** | Only registered command is `app_info` (read-only, no arguments, no side effects), so the exposure is minimal today. Implementing per-command permission sets requires restructuring commands into a Tauri plugin; scheduled **before the first mutating command is registered** (matches PRIORITIZED_FIX_PLAN §2.2). |
+| SEC-07 | **Fixed** | `tests/config.test.mjs` asserts `cap.permissions` deep-equals `["core:default"]`. |
+| DR-01 | **Deferred (design requirement stands)** | No `tool_configure` implementation exists. Requirement (Rust-side executable confirmation, adapter binding, enum `argsProfile`) remains an acceptance criterion for M10. |
+| DR-02 | **Deferred (design requirement stands)** | No path-taking commands exist. Rust canonicalization/UNC-device rejection is an acceptance criterion for M1/M3; client check hardened meanwhile (SEC-05). |
+| DR-03 | **Deferred** | No sample import/analysis yet (M3). |
+| DR-04 | **Deferred** | No artifact deletion yet (M3). |
+| DR-05 | **Deferred** | No report generation yet (M9). |
+| BUG-01 | **Fixed** | `DataTable.tsx` moves DOM focus with selection across virtualization windows (Home/End/Arrow keys). Tests: `tests/components.test.mjs` (BUG-01 block). Browser-verified. |
+| BUG-02 | **Fixed** | `rust-version` 1.77 → **1.97** (true MSRV implied by `Cargo.lock` chain `tauri-utils → cargo_metadata → cargo-platform 0.3.5`); `rust-toolchain.toml` added. **Verified by compiling the workspace with exactly toolchain 1.97.0** (`cargo +1.97.0 check --workspace --locked` passes). |
+| BUG-03 | **Fixed** | Shared `useDialogSubmit()` plumbing: pending disables submit, success closes dialog + notifies. Test: double submit yields exactly one IPC call. |
+| BUG-04 | **Fixed** | No placeholder IDs anywhere: dialogs/actions require a real project (disabled with explanation in M0), `containsPlaceholderId()` runtime guard, static source scan test. |
+| BUG-05 | **Fixed** | `BackendResultModal` wording keyed off `UNAVAILABLE_ERROR_CODES`; backend errors shown verbatim with no false "nothing modified" claim. Tests: `tests/components.test.mjs` (BUG-05 block), `tests/unit.test.mjs`. |
+| BUG-06 | **Fixed (config + test)** | CSP adds `connect-src 'self' ipc: http://ipc.localhost`; config test asserts both transports. **Windows WebView2 smoke test still pending** (needs a Windows host). |
+| BUG-07 | **Fixed** | Sort headers enabled only when `onSortChange` provided (Dashboard/Samples/Projects stay functional; Strings/Timeline/FileIntel/Diff headers are honestly disabled with tooltip). Test: `tests/components.test.mjs` (BUG-07). |
+| BUG-08 | **Fixed** | Zoom/pan controls and edge filter disabled in investigation mode (no graph yet); fully functional in schema mode. Browser-verified. |
+| BUG-09 | **Fixed** | Pan converts screen deltas via `getScreenCTM()` (1:1 with pointer, any window size); zoom keeps viewport-center stable. Browser-verified: 100 px drag → 79.1 viewBox units (= measured `ctm.a`); zoom transform compensates about center. |
+| BUG-10 | **Fixed** | Palette input carries `role="combobox"`, `aria-controls`, `aria-activedescendant`; active option scrolled into view. Tests + browser-verified. |
+| BUG-11 | **Deferred** | Modal focus restore exists; full focus trap and context-menu keyboard navigation remain open (UI polish, no data risk in M0). |
+| BUG-12 | **Fixed** | `connectedVersionRef` guard prevents duplicate "Runtime connected" notifications (StrictMode/refresh). |
+| BUG-13 | **Accepted risk (M0 scope)** | Search/filter inputs remain disconnected — screens are empty by design until M3–M7 data exists. |
+| API-01 | **Fixed (contract)** | `GraphEdge.sourceObservationIds: string[]` added to `contracts.ts` and documented in `docs/API_CONTRACT.md` §2 with the provenance rule. |
+| API-02 | **Fixed (contract)** | `TimelineEntry.evidenceId` is required; backend rejection rule documented in `docs/API_CONTRACT.md` §2. |
+| API-03 | **Deferred** | Rust DTOs for Project/Evidence/Timeline/Graph/Note/Report/Settings land in M1+; TS types are the reference shapes until then. |
+| API-04 | **Deferred** | Confidence/status assignment rules land with correlation (M7); documented as an acceptance criterion. |
+| API-05 | **Fixed** | `analysisApi.start` accepts `AnalysisKind | AdapterAnalysisKind`. |
+| API-06 | **Fixed** | `normalizeApiError` validates code syntax + retryable boolean; DOMException-like objects no longer trusted; strings labeled as IPC transport errors. Tests: `tests/unit.test.mjs` (API-06 block). |
+| API-07 | **Deferred** | `relatedIds` derivation is a backend model decision (M7). |
+| API-08 | **Fixed (contract)** | `job://log` payload now specifies `seq` in `docs/API_CONTRACT.md` §4; `LogLine.seq` already optional in TS. Runtime enforcement lands with M6. |
+
 ## Executive summary
 
 TraceWeave is at milestone M0. The backend registers one Tauri command, `app_info`; `tw-storage` and `tw-adapters` are empty. There is no PE/ELF parsing, string extraction, entropy, diff, SQLite, subprocess or memory-dump code. So the malformed-input, database and adapter parts of the review have **nothing to test yet**. This is not a pass for those areas.

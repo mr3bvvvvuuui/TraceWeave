@@ -1,5 +1,13 @@
 # TraceWeave: API Consistency
 
+> **Status update (2026-12-29 stabilization pass, commit `7c2cff2`):**
+> API-01 **Fixed** (`GraphEdge.sourceObservationIds: string[]` added to `contracts.ts` + `docs/API_CONTRACT.md` §2 provenance rule) ·
+> API-02 **Fixed** (`TimelineEntry.evidenceId` now required, backend rejection rule documented) ·
+> API-05 **Fixed** (`analysisApi.start` accepts `AnalysisKind | AdapterAnalysisKind`) ·
+> API-06 **Fixed** (`normalizeApiError` validates `code` syntax + `retryable` boolean; string transport errors labeled; DOMException-shaped objects not trusted — unit-tested) ·
+> API-08 **Fixed (contract)** (`job://log` payload documents `seq`; `LogLine.seq` optional in TS; runtime enforcement with M6) ·
+> API-03/04/07 **Deferred** — these require the Rust domain model (M1) and correlation rules (M7); the TypeScript contracts remain the documented reference shapes until then, and the camelCase→snake_case round-trip test requirement is recorded as an acceptance criterion for the first command registration (M2).
+
 Compared `docs/API_CONTRACT.md`, `src/lib/{contracts,api,tauri}.ts` and `src-tauri/src/lib.rs`.
 
 ## What matches

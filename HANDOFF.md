@@ -1,72 +1,52 @@
 # HANDOFF — TraceWeave
 
-**Date:** 2026-12-28  
-**Phase:** Milestone M0 Rust scaffold complete (toolchain-blocked verification) + **Desktop UI/UX & Tauri Contract Integration Shell complete (verified in headless Edge)**  
-**Workspace:** `D:\open code project` (git repository initialized; **no commits created**)
+**Date:** 2026-12-29
+**Phase:** Stabilization pass complete — all verified audit findings fixed, MSRV corrected & proven, 44 frontend + 4 Rust tests green, Windows release prepared (build itself still requires a Windows host)
+**Workspace:** repository with commits (`d8d411f` pristine baseline → `7c2cff2` fixes → documentation pass). The original archive had **zero commits**; the pristine state was preserved as the first commit before any change.
 
 ## 1. Read this first
-TraceWeave is being built milestone by milestone per `docs/ROADMAP.md` and `docs/ARCHITECTURE.md`.
+TraceWeave is built milestone by milestone per `docs/ROADMAP.md`. Current state:
 
-Current state:
-- **M0 Rust/Tauri source scaffold is in place** (`Cargo.toml`, `tw-types`, `tw-core`, `tw-storage`, `tw-adapters`, `apps/desktop/src-tauri` with `app_info` only). **Zero Rust files or `docs/API_CONTRACT.md` were altered by the UI phase.**
-- **Frontend Desktop UI/UX Workbench is in place** (`apps/desktop/src/`):
-  - Refined graphite/charcoal dark theme + neutral light theme, pure CSS design tokens (`UI_DESIGN_SYSTEM.md`), zero new npm runtime dependencies.
-  - Complete desktop shell (collapsible sidebar, top bar with breadcrumbs + `Ctrl+K` command palette, contextual right inspector, bottom status bar, jobs/notifications drawer, context menus, error boundary, keyboard shortcuts).
-  - All 12 required screens implemented with honest M0 backend states (no fake findings/data): Dashboard (live `app_info` + virtualized/filterable 32-command API Readiness Matrix), Projects, Samples, Static Analysis (File Intelligence), Strings & Indicators, Memory Forensics, Runtime Behavior, Timeline, Binary Diff, Evidence Graph (interactive pan/zoom canvas + explicit docs-only DTO Schema Reference), Reports (real sanitized UI Diagnostics JSON export + M9 template preview), and Settings (persisted local UI preferences, pending backend limits/adapters, IPC probes, diagnostics, about).
-  - Typed wrappers for all 32 `docs/API_CONTRACT.md` commands live in `apps/desktop/src/lib/api.ts` and `src/lib/contracts.ts`.
-- **Verified on this machine:**
-  - `npm run typecheck` (`tsc --noEmit`) → **PASS**
-  - `npm run build` (`vite build`) → **PASS** (74 modules, `299.68 kB` JS / `36.54 kB` CSS)
-  - `npm test` (`node --test tests/*.test.mjs`) → **PASS (13/13)** — Tauri config, minimal capability, CSP, icons, `frontendDist`, exact `API_CONTRACT.md` coverage, exact `lib.rs` registered-command match (`app_info` only), zero extra deps.
-  - Visual & interactive verification via headless Microsoft Edge (CDP) across all 12 screens, light theme, command palette, validation modal, jobs drawer, and `1024×700` min window → **0 console errors, 0 page errors, 0 horizontal overflow** (see `FRONTEND_TEST_REPORT.md`).
-- **NOT verified on this machine:** `cargo check`, `cargo test`, `cargo fmt`, `cargo clippy`, `tauri dev`, `tauri build`, NSIS installer. The machine has **no Rust/Cargo/rustup** and **no WebView2 runtime at the default path**.
+- **M0 scope is intact**: one registered command (`app_info`), no fabricated analysis data, `tw-storage`/`tw-adapters` still intentional empty shells. This pass **fixed verified audit defects and stabilized what exists — it did not implement M1+ features**.
+- **Every finding in `docs/audit/SECURITY_AUDIT.md` now carries a status** (Fixed / Deferred / Accepted) with evidence references; see the resolution table at the top of that file. Same for `docs/audit/BUG_REPORT.md`, `docs/audit/MISSING_TESTS.md`, `docs/audit/API_CONSISTENCY.md`, `docs/audit/PRIORITIZED_FIX_PLAN.md`.
+- Audit documents moved from the repo root to `docs/audit/` (SECURITY_AUDIT, BUG_REPORT, MISSING_TESTS, PERFORMANCE_REVIEW, API_CONSISTENCY, PRIORITIZED_FIX_PLAN). Status docs stay at root (CHANGELOG, HANDOFF, TEST_REPORT, KNOWN_ISSUES, RELEASE_NOTES).
 
-## 2. Repository state & new deliverables
-- Git: `git init` executed. **Zero commits.** `git config user.name` / `user.email` are unset — do not commit without user approval and git identity configuration.
-- Maintenance & deliverable docs in repo root:
-  - `HANDOFF.md` (this file)
-  - `ARCHITECTURE.md` (index + current status)
-  - `CHANGELOG.md`
-  - `TEST_REPORT.md` (Rust/M0 baseline report)
-  - `KNOWN_ISSUES.md` (environment/M0 blockers)
-  - `UI_DESIGN_SYSTEM.md` — tokens, typography, layout, components, keyboard & motion specs
-  - `UI_IMPLEMENTATION_REPORT.md` — screen-by-screen status, real integrations, architecture
-  - `FRONTEND_TEST_REPORT.md` — build/test results, headless Edge visual audit, fixes applied
-  - `UI_KNOWN_ISSUES.md` — UI gaps, unmocked backend dependencies, remaining polish items
-  - `BACKEND_INTEGRATION_REQUESTS.md` — prioritized M1–M12 handoff & additive contract requests for OpenCode
-- Rust workspace members (`Cargo.toml` — untouched by UI phase):
-  - `crates/tw-types` — `AppInfo` (`#[serde(rename_all = "camelCase")]`).
-  - `crates/tw-core` — `#![forbid(unsafe_code)]`, `collect_app_info`.
-  - `crates/tw-storage` — empty M0 shell (SQLite schema/migrations in M1).
-  - `crates/tw-adapters` — empty M0 shell (adapter framework in M10).
-  - `apps/desktop/src-tauri` — `app_info` registered via `tauri::generate_handler![app_info]`; `capabilities/default.json` has `core:default` only; CSP `default-src 'self'`.
-- Frontend (`apps/desktop`):
-  - `package.json` deps unchanged: `react` 18.3.x, `react-dom` 18.3.x, `@tauri-apps/api` 2.x.
-  - Lockfile: `apps/desktop/package-lock.json` (no `Cargo.lock` yet).
-  - Tests: `apps/desktop/tests/config.test.mjs` (6 tests) + `apps/desktop/tests/frontend.test.mjs` (7 tests).
+## 2. What was verified on the stabilization host (Linux, no root)
 
-## 3. Environment quirks on this host
-- PowerShell blocks `npm.ps1` (`PSSecurityException`). Always invoke via `cmd /c "npm ..."` (or `npm.cmd`).
-- Workspace path contains a space (`D:\open code project`). Quote all paths.
-- `scripts/verify.ps1` exits 1 while Cargo is absent; once Cargo is installed, run with `-SkipFrontendInstall`.
-- Microsoft Edge (`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`) is available for headless verification, though WebView2 Evergreen Runtime is absent at the default path.
+| Area | Result |
+|---|---|
+| `cargo check --workspace --locked` (incl. desktop crate, check-only) | PASS |
+| `cargo clippy --workspace --all-targets --locked -D warnings` | PASS (0 warnings) |
+| `cargo fmt --all -- --check` | PASS |
+| `cargo test --locked` (library crates) | PASS — 4 tests |
+| MSRV proof: `cargo +1.97.0 check --workspace --locked` | PASS — `rust-version = "1.97"` is real, not guessed |
+| `cargo audit` (RustSec, 384 locked deps) | PASS — 0 vulnerabilities |
+| `npm audit` | PASS — 0 vulnerabilities (Vite 7.3.8) |
+| `npm run typecheck` / `build` | PASS — 305.21 kB JS (86.62 kB gzip), 36.45 kB CSS |
+| `npm test` | PASS — **44/44** (unit 17, component 10, config 7, contract 10) |
+| Headless Chromium click-through of all 12 screens | 0 console errors, 0 page errors; BUG-01/04/08/09/10 and SEC-02 verified live |
+| `cargo test -p traceweave-desktop` (linking), `tauri dev`, `tauri build`, NSIS install/uninstall | **NOT RUN** — impossible on this host (no root → no GTK dev libs; no Windows). Checklist documented in TEST_REPORT §7 |
 
-## 4. Next recommended tasks (in order)
-1. **Install host build prerequisites (user/elevated action):** Rust stable (`x86_64-pc-windows-msvc`), VS 2022 Build Tools (Desktop C++), and WebView2 Evergreen Runtime.
-2. **Verify M0 end to end:**
-   `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify.ps1 -SkipFrontendInstall -TauriBuild`
-   and `cd apps/desktop; cmd /c "npm run tauri -- dev"` — verify the Tauri window renders live `app_info` data in Dashboard, Inspector, Settings, and Status Bar.
-3. **Implement M1/M2 in Rust (OpenCode):**
-   - `tw-storage` SQLite schema/migrations (WAL, FK ON, `busy_timeout`).
-   - Register `project_create`, `project_open`, `project_list_recent`, `project_get`, `settings_get`, `settings_update`.
-   - Review `BACKEND_INTEGRATION_REQUESTS.md` (dialog capability decision, strings query/export endpoint, PE resources & diff DTO schemas, error JSON shape).
-4. **Update frontend activation manifest as Rust commands ship:**
-   - Move newly registered commands into `REGISTERED_M0_COMMANDS` (rename to `REGISTERED_COMMANDS`) in `src/lib/tauri.ts` and flip `status: "implemented"` in `src/lib/contracts.ts`.
-   - Keep `tests/frontend.test.mjs` aligned with `src-tauri/src/lib.rs` `generate_handler![]`.
-   - Wire live query calls and remove unavailable banners screen by screen starting with Projects → Samples → Static Analysis → Strings → Jobs.
+Environment note for Linux developers: `cargo check`/`clippy` for the desktop crate needs GTK/WebKit dev packages. Without root, a stub `pkg-config` allows check-only verification (documented in TEST_REPORT §1). Real linking/running needs: `libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev`.
 
-## 5. Non-negotiable invariants
+## 3. Key facts a maintainer needs
+- **MSRV is 1.97** (BUG-02). Chain: `tauri-utils → cargo_metadata → cargo-platform 0.3.5`. Don't "fix" it back down; it was verified by compiling with exactly 1.97.0.
+- **`REGISTERED_COMMANDS` in `apps/desktop/src/lib/tauri.ts`** must stay in sync with `generate_handler![]` in `src-tauri/src/lib.rs` — enforced by `tests/frontend.test.mjs`. Add both sides + flip `contracts.ts` status when a command ships.
+- **Probing never invokes commands** (SEC-03): use `checkCommandAvailability()`; only registered read-only commands may ever be invoked. Tests fail if a probe path starts invoking.
+- **Availability wording** ("nothing was modified") is allowed only for `NO_TAURI_RUNTIME`/`BACKEND_NOT_IMPLEMENTED` (BUG-05) — `UNAVAILABLE_ERROR_CODES` in `tauri.ts` is the single source.
+- **Placeholder IDs are forbidden** (BUG-04): static scan + `containsPlaceholderId()` guard. Actions needing a project/sample are disabled with an explanation until real selection state exists.
+- **Diagnostics export must stay sanitized** (SEC-02): any new field must pass the sentinel tests in `tests/unit.test.mjs`.
+- **`npm test` builds first** — a stale `dist/` can no longer produce a false pass.
+- Windows packaging: `bundle.targets = ["nsis"]`; portable recipe (single-exe zip) prepared in RELEASE_NOTES.md, unverified until a Windows build exists.
+
+## 4. Non-negotiable invariants (unchanged)
 - Never auto-execute samples or imported scripts. Never build generic shell/exec IPC. Subprocesses use arg vectors only.
 - Never silently promote uncertain tool output to confirmed fact; separate raw observations from derived conclusions.
 - Keep parsing/indexing/correlation/diffing in Rust (`tw-core`), not JS/Python.
 - Never show fabricated analysis findings as real data. Do not claim tests passed unless actually executed.
+
+## 5. Next recommended tasks (in order)
+1. **Windows verification owner** (elevated): run TEST_REPORT §7 checklist — `verify.ps1 -TauriBuild`, NSIS install/uninstall smoke, paths with spaces/non-ASCII, WebView2 CSP check, then produce the portable zip per RELEASE_NOTES and record results in TEST_REPORT.
+2. **M1/M2 (OpenCode)**: `tw-storage` schema/migrations (WAL, FK, busy_timeout) + register `project_create/open/list_recent/get`, `settings_get/update` — and **settle the SEC-06 command-manifest gate + DR-01/DR-02 path & executable policies first** (PRIORITIZED_FIX_PLAN §2).
+3. Wire real project/sample selection into the now project-gated dialogs (remove the `hasActiveProject` stubs in `ActionDialogs.tsx` / `BinaryDiffView.tsx`).
+4. Keep `docs/audit/*` statuses current as commands land; add the milestone acceptance tests from `docs/audit/MISSING_TESTS.md` (fuzz targets for M4/M5 parsers, migration tests for M1, cancellation tests for M6).
